@@ -1,21 +1,7 @@
 import type { ChatInputCommandInteraction } from 'discord.js';
-import {
-  balanceCommand,
-  assetsCommand,
-  rankingCommand,
-  profileCommand,
-  transactionsCommand,
-} from './economy';
-import {
-  stockListCommand,
-  stockInfoCommand,
-  stockBuyCommand,
-  stockSellCommand,
-  myStocksCommand,
-  stockRankingCommand,
-} from './stocks';
-import { shopCommand, buyCommand, inventoryCommand, purchasesCommand } from './shop';
-import { gameCommand, gameHistoryCommand, gameStatsCommand } from './games';
+import { assetsCommand, rankingCommand } from './economy';
+import { stockListCommand, stockBuyCommand, stockSellCommand, myStocksCommand } from './stocks';
+import { shopCommand, buyCommand, inventoryCommand } from './shop';
 import { gambleCommand } from './gambling';
 
 export interface BotCommand {
@@ -24,24 +10,15 @@ export interface BotCommand {
 }
 
 export const commands: BotCommand[] = [
-  balanceCommand,
   assetsCommand,
   rankingCommand,
-  profileCommand,
-  transactionsCommand,
+  shopCommand,
   stockListCommand,
-  stockInfoCommand,
   stockBuyCommand,
   stockSellCommand,
   myStocksCommand,
-  stockRankingCommand,
-  shopCommand,
-  buyCommand,
   inventoryCommand,
-  purchasesCommand,
-  gameCommand,
-  gameHistoryCommand,
-  gameStatsCommand,
+  buyCommand,
   gambleCommand,
 ];
 

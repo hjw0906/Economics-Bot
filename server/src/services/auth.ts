@@ -8,7 +8,6 @@ import { writeAdminLog } from './logs';
 import { logger } from '../utils/logger';
 
 const BCRYPT_ROUNDS = 10;
-const BCRYPT_HASH_PATTERN = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
 // Dummy hash used to keep timing similar when the username does not exist.
 const DUMMY_HASH = '$2a$10$CwTycUXWue0Thq9StjUM0uJ8DPLKXt1FYlwYpQW2G3cAe6oWqKz2u';
 
@@ -70,22 +69,23 @@ export async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, BCRYPT_ROUNDS);
 }
 
-/** Creates the single shared admin account once, from environment variables. */
+export const ADMIN_USERNAME = 'admin';
+
+/** Creates the single shared admin account once, from ADMIN_PASSWORD (username is fixed to "admin"). */
 export async function initAdminAccount(): Promise<void> {
   const existing = await AdminAccountModel.findOne({});
   if (existing) {
     logger.info('Admin account already exists; skipping initial creation');
     return;
   }
-  const username = env.adminUsername.trim();
-  const hash = env.adminPasswordHash.trim();
-  if (!username || !hash) {
-    logger.warn('ADMIN_USERNAME or ADMIN_PASSWORD_HASH is not set. The dashboard login is unavailable until they are set.');
+  const password = env.adminPassword;
+  if (!password) {
+    logger.warn('ADMIN_PASSWORD is not set. The dashboard login is unavailable until it is set (set it and restart the server).');
     return;
   }
-  if (!BCRYPT_HASH_PATTERN.test(hash)) {
-    throw new Error('ADMIN_PASSWORD_HASH must be a bcrypt hash (starts with $2a$, $2b$ or $2y$).');
-  }
+  validateNewPassword(password);
+  const username = ADMIN_USERNAME;
+  const hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   try {
     await AdminAccountModel.create({ username, passwordHash: hash });
     await writeAdminLog({
@@ -97,7 +97,7 @@ export async function initAdminAccount(): Promise<void> {
       targetLabel: username,
       before: null,
       after: { username },
-      reason: 'Initial admin account created from environment variables',
+      reason: 'Initial admin account created from ADMIN_PASSWORD',
     });
     logger.info('Initial admin account created', { username });
   } catch (err: any) {

@@ -2,12 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, Lock, LogIn, ShieldCheck, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, LogIn, ShieldCheck } from 'lucide-react';
 import { api, errorMessage, setCsrfToken } from '@/services/api';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,15 +35,15 @@ export default function LoginPage() {
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!username.trim() || !password) {
-      setError('아이디와 비밀번호를 모두 입력하세요.');
+    if (!password) {
+      setError('비밀번호를 입력하세요.');
       return;
     }
     setSubmitting(true);
     try {
       const res = await api<{ csrfToken: string }>('/api/auth/login', {
         method: 'POST',
-        body: { username: username.trim(), password },
+        body: { username: 'admin', password },
         skipAuthRedirect: true,
       });
       setCsrfToken(res.csrfToken);
@@ -110,28 +109,11 @@ export default function LoginPage() {
             </div>
           </div>
           <h2 className="text-xl font-bold text-slate-900">관리자 로그인</h2>
-          <p className="mt-1 text-sm text-slate-500">공용 관리자 계정으로 로그인하세요.</p>
+          <p className="mt-1 text-sm text-slate-500">
+            아이디는 <span className="font-semibold text-slate-700">admin</span>으로 고정되어 있습니다. 비밀번호를 입력하세요.
+          </p>
 
           <form onSubmit={onSubmit} className="mt-7 space-y-4" noValidate>
-            <div>
-              <label className="label-base" htmlFor="username">
-                아이디
-              </label>
-              <div className="relative">
-                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  id="username"
-                  name="username"
-                  type="text"
-                  autoComplete="username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="input-base pl-9"
-                  placeholder="관리자 아이디"
-                  disabled={submitting}
-                />
-              </div>
-            </div>
             <div>
               <label className="label-base" htmlFor="password">
                 비밀번호

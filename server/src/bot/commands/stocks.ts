@@ -9,19 +9,9 @@ import {
   truncate,
 } from '../utils';
 import { ensureUser } from '../../services/ledger';
-import {
-  listStocks,
-  findStock,
-  buyStock,
-  sellStock,
-  getUserHoldings,
-  getStockRanking,
-  getStockPriceHistory,
-  stockSnapshot,
-} from '../../services/stocks';
+import { listStocks, findStock, buyStock, sellStock, getUserHoldings } from '../../services/stocks';
 import { Stock } from '../../models/Stock';
-import { StockHolding } from '../../models/StockHolding';
-import { AppError, notFound } from '../../utils/errors';
+import { notFound } from '../../utils/errors';
 import { formatNumber } from '../../utils/number';
 
 function escapeRegex(value: string): string {
@@ -69,45 +59,6 @@ export const stockListCommand = {
       return embed;
     });
     await paginate(response, interaction.user.id, pages);
-  },
-};
-
-export const stockInfoCommand = {
-  data: new SlashCommandBuilder()
-    .setName('주식정보')
-    .setDescription('특정 주식 종목의 정보와 최근 가격 변동을 확인합니다.')
-    .addStringOption((o) => o.setName('종목').setDescription('종목 코드 또는 종목명').setRequired(true).setAutocomplete(true)),
-  async execute(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply();
-    const stock = await resolveStock(interaction.options.getString('종목', true));
-    const [history, holdingsCount] = await Promise.all([
-      getStockPriceHistory(stock._id.toString(), '7d', 1000),
-      StockHolding.countDocuments({ stockId: stock._id, quantity: { $gt: 0 } }),
-    ]);
-    const recent = history.slice(-5).reverse();
-    const snap = stockSnapshot(stock);
-    const embed = infoEmbed(`${snap.name} (${snap.symbol})`)
-      .setDescription(snap.description || '설명이 없습니다.')
-      .addFields(
-        { name: '현재 가격', value: poke(snap.currentPrice), inline: true },
-        { name: '이전 가격', value: poke(snap.previousPrice), inline: true },
-        { name: '변동률', value: changeText(snap.changeRate), inline: true },
-        { name: '가격 변동 유형', value: STOCK_TYPE_LABELS[snap.priceType] ?? snap.priceType, inline: true },
-        { name: '변동 범위', value: `±${snap.volatility}%`, inline: true },
-        { name: '가격 범위', value: `${formatNumber(snap.minPrice)} ~ ${formatNumber(snap.maxPrice)} Poke`, inline: true },
-        { name: '거래 상태', value: snap.enabled ? '거래 가능' : '거래 중지', inline: true },
-        { name: '보유 이용자', value: `${holdingsCount}명`, inline: true },
-      );
-    if (recent.length > 0) {
-      const lines = recent.map(
-        (h) =>
-          `<t:${Math.floor(new Date(h.changedAt).getTime() / 1000)}:t> · ${formatNumber(h.previousPrice)} → ${formatNumber(h.newPrice)} Poke (${h.changeRate >= 0 ? '+' : ''}${h.changeRate.toFixed(2)}%)`,
-      );
-      embed.addFields({ name: '최근 가격 변동', value: lines.join('\n') });
-    } else {
-      embed.addFields({ name: '최근 가격 변동', value: '아직 가격 변동 기록이 없습니다.' });
-    }
-    await interaction.editReply({ embeds: [embed] });
   },
 };
 
@@ -190,26 +141,3 @@ export const myStocksCommand = {
     await interaction.editReply({ embeds: [embed] });
   },
 };
-
-export const stockRankingCommand = {
-  data: new SlashCommandBuilder().setName('주식랭킹').setDescription('주식 자산 순위 상위 10명을 확인합니다.'),
-  async execute(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply();
-    const rows = await getStockRanking(10, 'stockValue');
-    if (rows.length === 0) {
-      await interaction.editReply({ embeds: [infoEmbed('주식 랭킹', '아직 주식을 보유한 이용자가 없습니다.')] });
-      return;
-    }
-    const medals = ['🥇', '🥈', '🥉'];
-    const lines = rows.map((r, i) => {
-      const prefix = medals[i] ?? `**${i + 1}.**`;
-      return `${prefix} **${r.username}** · 주식 자산 ${poke(r.stockValue)} (수익률 ${r.profitRate >= 0 ? '+' : ''}${r.profitRate}%, ${r.holdingsCount}종목)`;
-    });
-    const embed = infoEmbed('주식 자산 순위 TOP 10', lines.join('\n'));
-    await interaction.editReply({ embeds: [embed] });
-  },
-};
-
-export function isStockNotFoundError(err: unknown): boolean {
-  return err instanceof AppError && err.code === 'NOT_FOUND';
-}

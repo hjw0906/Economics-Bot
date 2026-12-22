@@ -1,7 +1,7 @@
 import { EmbedBuilder, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { profileFromDiscordUser, poke, paginate, chunk, infoEmbed, truncate } from '../utils';
 import { ensureUser } from '../../services/ledger';
-import { listShopItems, purchaseItem, getUserInventory, getUserPurchases, itemSnapshot } from '../../services/shop';
+import { listShopItems, purchaseItem, getUserInventory } from '../../services/shop';
 import { ShopItem } from '../../models/ShopItem';
 import { Types } from 'mongoose';
 import { notFound } from '../../utils/errors';
@@ -95,35 +95,3 @@ export const inventoryCommand = {
     await interaction.editReply({ embeds: [embed] });
   },
 };
-
-export const purchasesCommand = {
-  data: new SlashCommandBuilder().setName('구매내역').setDescription('내 상품 구매 기록을 확인합니다.'),
-  async execute(interaction: ChatInputCommandInteraction) {
-    const response = await interaction.deferReply({ flags: 64 });
-    await ensureUser(profileFromDiscordUser(interaction.user));
-    const perPage = 5;
-    const first = await getUserPurchases(interaction.user.id, 1, perPage);
-    if (first.total === 0) {
-      await response.edit({ embeds: [infoEmbed('구매 내역', '아직 상품 구매 내역이 없습니다.')] });
-      return;
-    }
-    const pages: EmbedBuilder[] = [];
-    for (let p = 1; p <= first.totalPages; p += 1) {
-      const data = p === 1 ? first : await getUserPurchases(interaction.user.id, p, perPage);
-      const lines = data.items.map((it) => {
-        const time = `<t:${Math.floor(new Date(it.createdAt).getTime() / 1000)}:f>`;
-        return `${time}\n**${it.itemName}** ${it.quantity}개 · ${formatNumber(it.totalPrice)} Poke (개당 ${formatNumber(it.unitPrice)} Poke)`;
-      });
-      pages.push(
-        new EmbedBuilder()
-          .setColor(0x22c55e)
-          .setTitle('구매 내역')
-          .setDescription(lines.join('\n\n'))
-          .setFooter({ text: `${p} / ${first.totalPages} 페이지 · 총 ${first.total}건` }),
-      );
-    }
-    await paginate(response, interaction.user.id, pages);
-  },
-};
-
-export { itemSnapshot };
