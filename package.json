@@ -1,0 +1,21 @@
+{
+  "name": "poke-economy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Discord economy bot + admin dashboard for a single server (currency: Poke)",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "build": "npm run build -w server && npm run build -w web",
+    "start": "node server/dist/index.js",
+    "dev:server": "npm run dev -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "test": "npm run test -w server",
+    "hash-password": "node server/scripts/hash-password.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
