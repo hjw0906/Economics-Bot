@@ -3,6 +3,7 @@ import { withTransaction } from '../database/transaction';
 import { User, avatarUrl, type IUser } from '../models/User';
 import { TransactionModel } from '../models/Transaction';
 import { Inventory } from '../models/Inventory';
+import { ShopItem } from '../models/ShopItem';
 import { COLLECTIONS } from '../config/constants';
 import { creditUser, debitUser, findUser, MAX_POKE_AMOUNT } from './ledger';
 import { writeAdminLog, type RequestContext } from './logs';
@@ -238,47 +239,75 @@ export async function adminAdjustBalance(params: {
   });
 }
 
-export async function adminRemoveInventory(params: {
+const MAX_INVENTORY_QUANTITY = 1_000_000_000;
+
+export async function adminAdjustInventory(params: {
   discordId: string;
   itemId: string;
+  mode: 'add' | 'remove';
   quantity: unknown;
   ctx: RequestContext;
 }) {
   if (!Types.ObjectId.isValid(params.itemId)) throw validationError('올바른 상품이 아닙니다.');
   const quantity = Number(params.quantity);
-  if (!Number.isInteger(quantity) || quantity <= 0) {
+  if (!Number.isInteger(quantity) || quantity <= 0 || quantity > MAX_INVENTORY_QUANTITY) {
     throw validationError('수량은 1 이상의 정수여야 합니다.');
   }
 
   return withTransaction(async (session) => {
     const user = await User.findOne({ discordId: params.discordId }).session(session);
     if (!user) throw notFound('이용자를 찾을 수 없습니다.');
-    const entry = await Inventory.findOne({ userId: params.discordId, itemId: params.itemId }).session(session);
-    if (!entry || entry.quantity <= 0) throw notFound('인벤토리에 해당 상품이 없습니다.');
-    if (entry.quantity < quantity) {
-      throw validationError(`보유 수량(${entry.quantity}개)보다 많이 뺄 수 없습니다.`);
+
+    let itemName: string;
+    let entry = await Inventory.findOne({ userId: params.discordId, itemId: params.itemId }).session(session);
+    const beforeQuantity = entry && entry.quantity > 0 ? entry.quantity : 0;
+
+    if (params.mode === 'add') {
+      const item = await ShopItem.findById(params.itemId).session(session);
+      if (!item) throw notFound('상점 상품을 찾을 수 없습니다.');
+      itemName = item.name;
+      if (beforeQuantity + quantity > MAX_INVENTORY_QUANTITY) {
+        throw validationError('보유 수량이 너무 많습니다.');
+      }
+      if (entry) {
+        entry.quantity = beforeQuantity + quantity;
+        entry.itemName = itemName;
+        await entry.save({ session });
+      } else {
+        const [created] = await Inventory.create(
+          [{ userId: params.discordId, itemId: item._id, itemName, quantity }],
+          { session },
+        );
+        entry = created;
+      }
+    } else {
+      if (!entry || beforeQuantity <= 0) throw notFound('인벤토리에 해당 상품이 없습니다.');
+      if (beforeQuantity < quantity) {
+        throw validationError(`보유 수량(${beforeQuantity}개)보다 많이 뺄 수 없습니다.`);
+      }
+      itemName = entry.itemName;
+      const afterQuantity = beforeQuantity - quantity;
+      if (afterQuantity === 0) {
+        await Inventory.deleteOne({ _id: entry._id }, { session });
+      } else {
+        entry.quantity = afterQuantity;
+        await entry.save({ session });
+      }
     }
 
-    const beforeQuantity = entry.quantity;
-    const afterQuantity = beforeQuantity - quantity;
-    if (afterQuantity === 0) {
-      await Inventory.deleteOne({ _id: entry._id }, { session });
-    } else {
-      entry.quantity = afterQuantity;
-      await entry.save({ session });
-    }
+    const afterQuantity = params.mode === 'add' ? beforeQuantity + quantity : beforeQuantity - quantity;
 
     await writeAdminLog(
       {
-        action: 'inventory_remove',
+        action: params.mode === 'add' ? 'inventory_add' : 'inventory_remove',
         category: 'admin',
         actor: 'admin',
         targetType: 'user',
         targetId: params.discordId,
         targetLabel: user.username,
-        before: { itemId: params.itemId, itemName: entry.itemName, quantity: beforeQuantity },
-        after: { itemId: params.itemId, itemName: entry.itemName, quantity: afterQuantity },
-        reason: '관리자 인벤토리 물품 제거',
+        before: { itemId: params.itemId, itemName, quantity: beforeQuantity },
+        after: { itemId: params.itemId, itemName, quantity: afterQuantity },
+        reason: params.mode === 'add' ? '관리자 인벤토리 물품 추가' : '관리자 인벤토리 물품 제거',
         sessionId: params.ctx.sessionId,
         ip: params.ctx.ip,
       },
@@ -288,9 +317,10 @@ export async function adminRemoveInventory(params: {
     return {
       discordId: params.discordId,
       itemId: params.itemId,
-      itemName: entry.itemName,
-      removed: quantity,
+      itemName,
+      mode: params.mode,
       quantity: afterQuantity,
+      changed: quantity,
     };
   });
 }

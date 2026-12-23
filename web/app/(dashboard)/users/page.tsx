@@ -52,6 +52,12 @@ interface Holdings {
   profitRate: number;
 }
 
+interface ShopItemOption {
+  id: string;
+  name: string;
+  enabled: boolean;
+}
+
 interface UserDetail {
   user: UserRow & { lastChatRewardAt: string | null };
   holdings: Holdings[];
@@ -84,6 +90,10 @@ export default function UsersPage() {
   const [adjusting, setAdjusting] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<{ itemId: string; itemName: string; quantity: number } | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [shopItems, setShopItems] = useState<ShopItemOption[]>([]);
+  const [itemQty, setItemQty] = useState<Record<string, string>>({});
+  const [addItemId, setAddItemId] = useState('');
+  const [addItemQty, setAddItemQty] = useState('1');
 
   const load = useCallback(async (targetPage = page) => {
     setLoading(true);
@@ -108,6 +118,15 @@ export default function UsersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, sort, order, page]);
 
+  useEffect(() => {
+    api<{ items: ShopItemOption[] }>('/api/shop-items')
+      .then((res) => {
+        setShopItems(res.items);
+        setAddItemId(res.items.find((i) => i.enabled)?.id ?? res.items[0]?.id ?? '');
+      })
+      .catch(() => undefined);
+  }, []);
+
   const loadDetail = useCallback(async (discordId: string) => {
     setDetailLoading(true);
     try {
@@ -126,6 +145,8 @@ export default function UsersPage() {
     setAdjustAmount('');
     setAdjustReason('');
     setAdjustType('grant');
+    setItemQty({});
+    setAddItemQty('1');
     void loadDetail(discordId);
   };
 
@@ -166,22 +187,53 @@ export default function UsersPage() {
     }
   };
 
-  const submitRemoveItem = async () => {
-    if (!detailId || !removeTarget) return;
-    setRemoving(true);
+  const adjustInventory = async (mode: 'add' | 'remove', itemId: string, itemName: string, quantity: number) => {
+    if (!detailId) return;
+    if (mode === 'remove') setRemoving(true);
     try {
-      await api(`/api/users/${detailId}/inventory/remove`, {
+      await api(`/api/users/${detailId}/inventory/adjust`, {
         method: 'POST',
-        body: { itemId: removeTarget.itemId, quantity: removeTarget.quantity },
+        body: { itemId, mode, quantity },
       });
-      toast.success(`${removeTarget.itemName} ${removeTarget.quantity}개를 인벤토리에서 뺐습니다.`);
+      toast.success(
+        mode === 'add'
+          ? `${itemName} ${quantity}개를 인벤토리에 추가했습니다.`
+          : `${itemName} ${quantity}개를 인벤토리에서 뺐습니다.`,
+      );
       setRemoveTarget(null);
       await Promise.all([loadDetail(detailId), load(page)]);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
-      setRemoving(false);
+      if (mode === 'remove') setRemoving(false);
     }
+  };
+
+  const submitRowInventory = (mode: 'add' | 'remove', itemId: string, itemName: string) => {
+    const quantity = Number(itemQty[itemId] ?? '1');
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      toast.error('수량은 1 이상의 정수로 입력하세요.');
+      return;
+    }
+    if (mode === 'remove') {
+      setRemoveTarget({ itemId, itemName, quantity });
+      return;
+    }
+    void adjustInventory('add', itemId, itemName, quantity);
+  };
+
+  const submitAddInventory = () => {
+    const item = shopItems.find((i) => i.id === addItemId);
+    if (!item) {
+      toast.error('추가할 상품을 선택하세요.');
+      return;
+    }
+    const quantity = Number(addItemQty);
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      toast.error('수량은 1 이상의 정수로 입력하세요.');
+      return;
+    }
+    void adjustInventory('add', item.id, item.name, quantity);
   };
 
   return (
@@ -375,23 +427,73 @@ export default function UsersPage() {
             </Section>
 
             <Section title="인벤토리">
+              <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="mb-2 text-xs font-medium text-slate-600">새 상품 추가</p>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                  <Field label="상품" className="flex-1">
+                    <Select value={addItemId} onChange={(e) => setAddItemId(e.target.value)}>
+                      {shopItems.length === 0 ? (
+                        <option value="">등록된 상품이 없습니다</option>
+                      ) : (
+                        shopItems.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                            {item.enabled ? '' : ' (판매 중지)'}
+                          </option>
+                        ))
+                      )}
+                    </Select>
+                  </Field>
+                  <Field label="수량">
+                    <Input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={addItemQty}
+                      onChange={(e) => setAddItemQty(e.target.value)}
+                      className="w-28"
+                    />
+                  </Field>
+                  <Button variant="success" disabled={!addItemId || removing} onClick={submitAddInventory}>
+                    추가 (+)
+                  </Button>
+                </div>
+              </div>
               {detail.inventory.length === 0 ? (
                 <p className="text-sm text-slate-500">보유 중인 상품이 없습니다.</p>
               ) : (
                 <Table
-                  headers={['상품명', '수량', '획득 시점', '관리']}
+                  headers={['상품명', '수량', '획득 시점', '수량 조절']}
                   rows={detail.inventory.map((i) => [
                     i.itemName,
                     `${i.quantity}개`,
                     formatDate(i.acquiredAt),
-                    <Button
-                      key="remove"
-                      size="sm"
-                      variant="danger"
-                      onClick={() => setRemoveTarget({ itemId: i.itemId, itemName: i.itemName, quantity: i.quantity })}
-                    >
-                      빼기
-                    </Button>,
+                    <div key="manage" className="flex items-center gap-1.5">
+                      <Input
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={itemQty[i.itemId] ?? '1'}
+                        onChange={(e) => setItemQty((prev) => ({ ...prev, [i.itemId]: e.target.value }))}
+                        className="w-20"
+                      />
+                      <Button
+                        size="sm"
+                        variant="success"
+                        disabled={removing}
+                        onClick={() => submitRowInventory('add', i.itemId, i.itemName)}
+                      >
+                        + 추가
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={removing}
+                        onClick={() => submitRowInventory('remove', i.itemId, i.itemName)}
+                      >
+                        빼기
+                      </Button>
+                    </div>,
                   ])}
                 />
               )}
@@ -479,7 +581,10 @@ export default function UsersPage() {
         }
         confirmLabel="빼기"
         loading={removing}
-        onConfirm={() => void submitRemoveItem()}
+        onConfirm={() => {
+          if (!removeTarget) return;
+          void adjustInventory('remove', removeTarget.itemId, removeTarget.itemName, removeTarget.quantity);
+        }}
         onClose={() => setRemoveTarget(null)}
       />
     </div>

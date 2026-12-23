@@ -15,6 +15,7 @@ export const TX_LABELS: Record<string, string> = {
 export const ADMIN_ACTION_LABELS: Record<string, string> = {
   admin_grant: '관리자 Poke 지급',
   admin_deduct: '관리자 Poke 차감',
+  inventory_add: '인벤토리 물품 추가',
   inventory_remove: '인벤토리 물품 제거',
   settings_update: '설정 변경',
   stock_create: '종목 추가',
@@ -79,6 +80,7 @@ export const TRANSACTION_TYPE_OPTIONS = Object.keys(TX_LABELS).map((key) => ({
 export const ADMIN_ACTION_OPTIONS = [
   'admin_grant',
   'admin_deduct',
+  'inventory_add',
   'inventory_remove',
   'settings_update',
   'stock_create',

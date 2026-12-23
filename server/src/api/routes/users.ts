@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { asyncHandler, getCtx } from '../http';
-import { listUsers, getUserDetail, adminAdjustBalance, adminRemoveInventory, getUserTransactions } from '../../services/users';
+import { listUsers, getUserDetail, adminAdjustBalance, adminAdjustInventory, getUserTransactions } from '../../services/users';
 import { requireCsrf } from '../middleware/auth';
 import { AppError, badRequest } from '../../utils/errors';
 
@@ -54,14 +54,16 @@ usersRouter.post(
 );
 
 usersRouter.post(
-  '/:discordId/inventory/remove',
+  '/:discordId/inventory/adjust',
   requireCsrf,
   asyncHandler(async (req, res) => {
-    const { itemId, quantity } = req.body ?? {};
+    const { itemId, mode, quantity } = req.body ?? {};
     if (!itemId || typeof itemId !== 'string') throw badRequest('itemId가 필요합니다.');
-    const result = await adminRemoveInventory({
+    if (mode !== 'add' && mode !== 'remove') throw badRequest('mode는 add 또는 remove 여야 합니다.');
+    const result = await adminAdjustInventory({
       discordId: req.params.discordId,
       itemId,
+      mode,
       quantity,
       ctx: getCtx(res),
     });
