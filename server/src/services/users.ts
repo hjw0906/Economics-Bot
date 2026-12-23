@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { withTransaction } from '../database/transaction';
 import { User, avatarUrl, type IUser } from '../models/User';
 import { TransactionModel } from '../models/Transaction';
+import { Inventory } from '../models/Inventory';
 import { COLLECTIONS } from '../config/constants';
 import { creditUser, debitUser, findUser, MAX_POKE_AMOUNT } from './ledger';
 import { writeAdminLog, type RequestContext } from './logs';
@@ -233,6 +234,63 @@ export async function adminAdjustBalance(params: {
       amount,
       type: params.type,
       reason,
+    };
+  });
+}
+
+export async function adminRemoveInventory(params: {
+  discordId: string;
+  itemId: string;
+  quantity: unknown;
+  ctx: RequestContext;
+}) {
+  if (!Types.ObjectId.isValid(params.itemId)) throw validationError('올바른 상품이 아닙니다.');
+  const quantity = Number(params.quantity);
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    throw validationError('수량은 1 이상의 정수여야 합니다.');
+  }
+
+  return withTransaction(async (session) => {
+    const user = await User.findOne({ discordId: params.discordId }).session(session);
+    if (!user) throw notFound('이용자를 찾을 수 없습니다.');
+    const entry = await Inventory.findOne({ userId: params.discordId, itemId: params.itemId }).session(session);
+    if (!entry || entry.quantity <= 0) throw notFound('인벤토리에 해당 상품이 없습니다.');
+    if (entry.quantity < quantity) {
+      throw validationError(`보유 수량(${entry.quantity}개)보다 많이 뺄 수 없습니다.`);
+    }
+
+    const beforeQuantity = entry.quantity;
+    const afterQuantity = beforeQuantity - quantity;
+    if (afterQuantity === 0) {
+      await Inventory.deleteOne({ _id: entry._id }, { session });
+    } else {
+      entry.quantity = afterQuantity;
+      await entry.save({ session });
+    }
+
+    await writeAdminLog(
+      {
+        action: 'inventory_remove',
+        category: 'admin',
+        actor: 'admin',
+        targetType: 'user',
+        targetId: params.discordId,
+        targetLabel: user.username,
+        before: { itemId: params.itemId, itemName: entry.itemName, quantity: beforeQuantity },
+        after: { itemId: params.itemId, itemName: entry.itemName, quantity: afterQuantity },
+        reason: '관리자 인벤토리 물품 제거',
+        sessionId: params.ctx.sessionId,
+        ip: params.ctx.ip,
+      },
+      session,
+    );
+
+    return {
+      discordId: params.discordId,
+      itemId: params.itemId,
+      itemName: entry.itemName,
+      removed: quantity,
+      quantity: afterQuantity,
     };
   });
 }

@@ -19,6 +19,7 @@ import {
   Spinner,
   StatCard,
 } from '@/components/ui';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
 import { formatDate, formatNumber, formatPoke, formatRelative, signed } from '@/lib/format';
 import { TX_LABELS } from '@/lib/labels';
@@ -81,6 +82,8 @@ export default function UsersPage() {
   const [adjustAmount, setAdjustAmount] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
   const [adjusting, setAdjusting] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<{ itemId: string; itemName: string; quantity: number } | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const load = useCallback(async (targetPage = page) => {
     setLoading(true);
@@ -160,6 +163,24 @@ export default function UsersPage() {
       toast.error(errorMessage(err));
     } finally {
       setAdjusting(false);
+    }
+  };
+
+  const submitRemoveItem = async () => {
+    if (!detailId || !removeTarget) return;
+    setRemoving(true);
+    try {
+      await api(`/api/users/${detailId}/inventory/remove`, {
+        method: 'POST',
+        body: { itemId: removeTarget.itemId, quantity: removeTarget.quantity },
+      });
+      toast.success(`${removeTarget.itemName} ${removeTarget.quantity}개를 인벤토리에서 뺐습니다.`);
+      setRemoveTarget(null);
+      await Promise.all([loadDetail(detailId), load(page)]);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -358,8 +379,20 @@ export default function UsersPage() {
                 <p className="text-sm text-slate-500">보유 중인 상품이 없습니다.</p>
               ) : (
                 <Table
-                  headers={['상품명', '수량', '획득 시점']}
-                  rows={detail.inventory.map((i) => [i.itemName, `${i.quantity}개`, formatDate(i.acquiredAt)])}
+                  headers={['상품명', '수량', '획득 시점', '관리']}
+                  rows={detail.inventory.map((i) => [
+                    i.itemName,
+                    `${i.quantity}개`,
+                    formatDate(i.acquiredAt),
+                    <Button
+                      key="remove"
+                      size="sm"
+                      variant="danger"
+                      onClick={() => setRemoveTarget({ itemId: i.itemId, itemName: i.itemName, quantity: i.quantity })}
+                    >
+                      빼기
+                    </Button>,
+                  ])}
                 />
               )}
             </Section>
@@ -435,6 +468,20 @@ export default function UsersPage() {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(removeTarget)}
+        title="인벤토리 물품 빼기"
+        message={
+          removeTarget
+            ? `"${removeTarget.itemName}" ${removeTarget.quantity}개를 이용자의 인벤토리에서 빼시겠습니까? 이 작업은 되돌릴 수 없습니다.`
+            : ''
+        }
+        confirmLabel="빼기"
+        loading={removing}
+        onConfirm={() => void submitRemoveItem()}
+        onClose={() => setRemoveTarget(null)}
+      />
     </div>
   );
 }

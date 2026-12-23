@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler, getCtx } from '../http';
-import { listUsers, getUserDetail, adminAdjustBalance, getUserTransactions } from '../../services/users';
+import { listUsers, getUserDetail, adminAdjustBalance, adminRemoveInventory, getUserTransactions } from '../../services/users';
+import { requireCsrf } from '../middleware/auth';
 import { AppError, badRequest } from '../../utils/errors';
 
 export const usersRouter = Router();
@@ -46,6 +47,22 @@ usersRouter.post(
       type,
       amount,
       reason,
+      ctx: getCtx(res),
+    });
+    res.json(result);
+  }),
+);
+
+usersRouter.post(
+  '/:discordId/inventory/remove',
+  requireCsrf,
+  asyncHandler(async (req, res) => {
+    const { itemId, quantity } = req.body ?? {};
+    if (!itemId || typeof itemId !== 'string') throw badRequest('itemId가 필요합니다.');
+    const result = await adminRemoveInventory({
+      discordId: req.params.discordId,
+      itemId,
+      quantity,
       ctx: getCtx(res),
     });
     res.json(result);
