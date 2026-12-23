@@ -36,6 +36,8 @@ export const TRANSACTION_TYPES = [
   'shop_purchase',
   'game_reward',
   'gamble',
+  'transfer_out',
+  'transfer_in',
 ] as const;
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 

@@ -8,6 +8,8 @@ export const TX_LABELS: Record<string, string> = {
   shop_purchase: '상점 구매',
   game_reward: '게임 보상',
   gamble: '도박 정산',
+  transfer_out: '송금 보냄',
+  transfer_in: '송금 받음',
 };
 
 export const ADMIN_ACTION_LABELS: Record<string, string> = {

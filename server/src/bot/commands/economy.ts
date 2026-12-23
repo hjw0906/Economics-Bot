@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { profileFromDiscordUser, poke, infoEmbed } from '../utils';
-import { ensureUser } from '../../services/ledger';
+import { ensureUser, transferPoke } from '../../services/ledger';
 import { getPortfolio, getRanking } from '../../services/users';
 import { AppError } from '../../utils/errors';
 
@@ -39,6 +39,37 @@ export const assetsCommand = {
     } else {
       embed.addFields({ name: '주식 보유 현황', value: '보유 중인 주식이 없습니다.' });
     }
+    await interaction.editReply({ embeds: [embed] });
+  },
+};
+
+export const transferCommand = {
+  data: new SlashCommandBuilder()
+    .setName('송금')
+    .setDescription('다른 이용자에게 Poke를 송금합니다.')
+    .addUserOption((o) => o.setName('받는사람').setDescription('Poke를 받을 이용자').setRequired(true))
+    .addIntegerOption((o) =>
+      o.setName('금액').setDescription('송금할 Poke 금액').setRequired(true).setMinValue(1).setMaxValue(1_000_000_000_000),
+    ),
+  async execute(interaction: ChatInputCommandInteraction) {
+    const target = interaction.options.getUser('받는사람', true);
+    if (target.bot) throw new AppError(400, 'BAD_REQUEST', '봇에게는 송금할 수 없습니다.');
+    if (target.id === interaction.user.id) throw new AppError(400, 'BAD_REQUEST', '자신에게는 송금할 수 없습니다.');
+    const amount = interaction.options.getInteger('금액', true);
+    await interaction.deferReply();
+    const result = await transferPoke({
+      from: profileFromDiscordUser(interaction.user),
+      to: profileFromDiscordUser(target),
+      amount,
+      requestKey: `discord:${interaction.id}`,
+    });
+    const embed = infoEmbed('송금 완료')
+      .setDescription(`**<@${result.from.discordId}>**님이 **<@${result.to.discordId}>**님에게 ${poke(result.amount)}를 송금했습니다.`)
+      .addFields(
+        { name: '받는 사람', value: `<@${result.to.discordId}>`, inline: true },
+        { name: '보낸 금액', value: poke(result.amount), inline: true },
+        { name: '남은 잔액', value: poke(result.balance), inline: true },
+      );
     await interaction.editReply({ embeds: [embed] });
   },
 };

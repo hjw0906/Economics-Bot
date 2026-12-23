@@ -1,5 +1,5 @@
 import type { ChatInputCommandInteraction } from 'discord.js';
-import { assetsCommand, rankingCommand } from './economy';
+import { assetsCommand, rankingCommand, transferCommand } from './economy';
 import { stockListCommand, stockBuyCommand, stockSellCommand, myStocksCommand } from './stocks';
 import { shopCommand, buyCommand, inventoryCommand } from './shop';
 import { gambleCommand } from './gambling';
@@ -12,6 +12,7 @@ export interface BotCommand {
 export const commands: BotCommand[] = [
   assetsCommand,
   rankingCommand,
+  transferCommand,
   shopCommand,
   stockListCommand,
   stockBuyCommand,

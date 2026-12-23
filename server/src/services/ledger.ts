@@ -1,4 +1,5 @@
 import type { ClientSession } from 'mongoose';
+import { withTransaction } from '../database/transaction';
 import { User, type IUser } from '../models/User';
 import { TransactionModel, type ITransaction } from '../models/Transaction';
 import { AppError, insufficientBalance } from '../utils/errors';
@@ -158,4 +159,65 @@ export async function debitUser(entry: LedgerEntry): Promise<{ user: IUser; tran
     { session },
   );
   return { user, transaction };
+}
+
+/**
+ * Transfers Poke between two Discord users in one transaction.
+ * Uses separate request keys for the sender and recipient rows so both stay idempotent.
+ */
+export async function transferPoke(params: {
+  from: DiscordProfile;
+  to: DiscordProfile;
+  amount: unknown;
+  requestKey?: string | null;
+}) {
+  if (params.from.discordId === params.to.discordId) {
+    throw new AppError(400, 'BAD_REQUEST', '자신에게는 송금할 수 없습니다.');
+  }
+  const amount = Number(params.amount);
+  if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_POKE_AMOUNT) {
+    throw new AppError(400, 'INVALID_AMOUNT', '송금 금액은 1 이상의 정수여야 합니다.');
+  }
+
+  await ensureUser(params.from);
+  const outKey = params.requestKey ? `${params.requestKey}:out` : null;
+  const inKey = params.requestKey ? `${params.requestKey}:in` : null;
+
+  return withTransaction(async (session) => {
+    if (outKey && inKey) {
+      const duplicate = await TransactionModel.exists({ requestKey: { $in: [outKey, inKey] } }).session(session);
+      if (duplicate) throw new AppError(409, 'DUPLICATE_REQUEST', '이미 처리된 요청입니다.');
+    }
+    // Create the recipient inside the transaction so a failed transfer leaves no partial user.
+    await ensureUser(params.to, session);
+
+    const debit = await debitUser({
+      discordId: params.from.discordId,
+      amount,
+      type: 'transfer_out',
+      reason: `${params.to.username}님에게 송금`,
+      metadata: { direction: 'out', counterpartId: params.to.discordId, counterpartUsername: params.to.username },
+      requestKey: outKey,
+      session,
+      updateProfile: params.from,
+    });
+    const credit = await creditUser({
+      discordId: params.to.discordId,
+      amount,
+      type: 'transfer_in',
+      reason: `${params.from.username}님에게서 송금`,
+      metadata: { direction: 'in', counterpartId: params.from.discordId, counterpartUsername: params.from.username },
+      requestKey: inKey,
+      session,
+      updateProfile: params.to,
+    });
+
+    return {
+      amount,
+      from: { discordId: params.from.discordId, username: debit.user.username },
+      to: { discordId: params.to.discordId, username: credit.user.username },
+      balance: debit.user.balance,
+      recipientBalance: credit.user.balance,
+    };
+  });
 }

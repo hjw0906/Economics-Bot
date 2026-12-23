@@ -27,7 +27,7 @@ import {
   logoutAdmin,
   changeAdminPassword,
 } from '../src/services/auth';
-import { ensureUser } from '../src/services/ledger';
+import { ensureUser, transferPoke } from '../src/services/ledger';
 import {
   adminAdjustBalance,
   getRanking,
@@ -656,6 +656,35 @@ test('gambling: boost pricing, balance checks, deterministic outcomes, boost cla
   await updateGamblingSettings({ enabled: false }, ctx);
   await expectAppError(quoteGamble({ discordId: profileA.discordId, amount: 1000, modeKey: 'coin' }), 'BAD_REQUEST');
   await updateGamblingSettings({ enabled: true }, ctx);
+});
+
+test('transfer: moves Poke atomically, records both sides and blocks duplicates, self and insufficient balance', async () => {
+  const beforeA = (await User.findOne({ discordId: profileA.discordId }))!.balance;
+  const beforeB = (await User.findOne({ discordId: profileB.discordId }))!.balance;
+  const result = await transferPoke({ from: profileA, to: profileB, amount: 100, requestKey: 'transfer-test-1' });
+  assert.equal(result.amount, 100);
+  assert.equal(result.balance, beforeA - 100);
+  assert.equal(result.recipientBalance, beforeB + 100);
+
+  await expectAppError(
+    transferPoke({ from: profileA, to: profileB, amount: 100, requestKey: 'transfer-test-1' }),
+    'DUPLICATE_REQUEST',
+  );
+  await expectAppError(transferPoke({ from: profileA, to: profileA, amount: 100 }), 'BAD_REQUEST');
+  await expectAppError(transferPoke({ from: profileB, to: profileA, amount: 10_000_000_000 }), 'INSUFFICIENT_BALANCE');
+  assert.equal((await User.findOne({ discordId: profileA.discordId }))!.balance, beforeA - 100);
+  assert.equal((await User.findOne({ discordId: profileB.discordId }))!.balance, beforeB + 100);
+
+  const outTx = await TransactionModel.findOne({ requestKey: 'transfer-test-1:out' });
+  const inTx = await TransactionModel.findOne({ requestKey: 'transfer-test-1:in' });
+  assert.equal(outTx?.type, 'transfer_out');
+  assert.equal(outTx?.amount, -100);
+  assert.equal(inTx?.type, 'transfer_in');
+  assert.equal(inTx?.amount, 100);
+  const sender = await User.findOne({ discordId: profileA.discordId });
+  const recipient = await User.findOne({ discordId: profileB.discordId });
+  assert.equal(sender!.totalEarned - sender!.totalSpent, sender!.balance);
+  assert.equal(recipient!.totalEarned - recipient!.totalSpent, recipient!.balance);
 });
 
 test('dashboard, logs and users services return consistent aggregates', async () => {

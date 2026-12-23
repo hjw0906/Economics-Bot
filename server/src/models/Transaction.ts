@@ -29,6 +29,8 @@ const transactionSchema = new Schema<ITransaction>(
         'shop_purchase',
         'game_reward',
         'gamble',
+        'transfer_out',
+        'transfer_in',
       ],
     },
     amount: { type: Number, required: true },
