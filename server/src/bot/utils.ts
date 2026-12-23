@@ -18,12 +18,6 @@ import { logger, errorMeta } from '../utils/logger';
 import { CURRENCY } from '../config/constants';
 import type { DiscordProfile } from '../services/ledger';
 
-export const STOCK_TYPE_LABELS: Record<string, string> = {
-  up: '상승형',
-  down: '하락형',
-  normal: '일반형',
-};
-
 export function profileFromDiscordUser(user: User): DiscordProfile {
   return {
     discordId: user.id,

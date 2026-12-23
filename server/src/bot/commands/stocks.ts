@@ -2,7 +2,6 @@ import { EmbedBuilder, SlashCommandBuilder, type ChatInputCommandInteraction } f
 import {
   profileFromDiscordUser,
   poke,
-  STOCK_TYPE_LABELS,
   paginate,
   chunk,
   infoEmbed,
@@ -52,7 +51,7 @@ export const stockListCommand = {
         .setFooter({ text: `${idx + 1} / ${all.length} 페이지 · /주식구매 로 거래할 수 있어요` });
       for (const s of group) {
         embed.addFields({
-          name: `${s.symbol} · ${s.name} (${STOCK_TYPE_LABELS[s.priceType] ?? s.priceType})`,
+          name: `${s.symbol} · ${s.name}`,
           value: `현재가 **${formatNumber(s.currentPrice)} Poke** · 변동 ${changeText(s.changeRate)}\n${truncate(s.description || '설명이 없습니다.', 100)}`,
         });
       }
